@@ -1,0 +1,17 @@
+{
+  "//": "Merge this into your ~/.claude/settings.json. If you already have a hooks.PreToolUse array, append the object below to it — do not replace the whole array.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "WebSearch|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/perplexity-guard.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
