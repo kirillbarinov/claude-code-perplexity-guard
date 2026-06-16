@@ -1,9 +1,20 @@
 {
-  "//": "Merge this into your ~/.claude/settings.json. If you already have a hooks.PreToolUse array, append the object below to it — do not replace the whole array.",
+  "//": "Merge this into your ~/.claude/settings.json. If you already have a hooks.PreToolUse array, append BOTH objects below to it — do not replace the whole array. The same script handles both matchers (it branches on tool_name).",
+  "//2": "The Bash matcher closes the curl/wget bypass. If you already have other Bash PreToolUse hooks, just add this as another entry — multiple hooks per matcher all run.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "WebSearch|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/perplexity-guard.sh\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",

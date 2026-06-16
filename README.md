@@ -3,10 +3,11 @@
 Force **Claude Code's main agent** to route *all* web search through the
 [Perplexity](https://www.perplexity.ai/) MCP — **without breaking subagents**.
 
-A `PreToolUse` hook hard-blocks the built-in `WebSearch`/`WebFetch` for the main
-agent and tells the model to use Perplexity instead. Subagents (Explore, research
-agents, your custom agents) are detected and passed through, so their own
-research tools keep working.
+A `PreToolUse` hook hard-blocks the built-in `WebSearch`/`WebFetch` **and** direct
+`curl`/`wget` to public URLs for the main agent, and tells the model to use
+Perplexity instead. Subagents (Explore, research agents, your custom agents) are
+detected and passed through, so their own research tools keep working. Other MCP
+servers are left untouched.
 
 ## ⚡ Quick start — let Claude Code set it up for you
 
@@ -17,8 +18,8 @@ and it will clone, install, and walk you through the whole configuration:
 Clone https://github.com/kirillbarinov/claude-code-perplexity-guard, read its
 README, and set it up for me end to end:
 1. copy hooks/perplexity-guard.sh into ~/.claude/hooks and chmod +x it;
-2. append the PreToolUse object from settings.snippet.json to my
-   ~/.claude/settings.json WITHOUT breaking the existing hooks array;
+2. append BOTH PreToolUse objects from settings.snippet.json (WebSearch|WebFetch
+   and Bash) to my ~/.claude/settings.json WITHOUT breaking the existing hooks array;
 3. append CLAUDE.snippet.md to my ~/.claude/CLAUDE.md;
 4. walk me through configuring a `perplexity-mcp` MCP server — ask me for my
    Perplexity API key, don't hardcode it;
@@ -44,20 +45,35 @@ Prefer to do it by hand? Follow [Install](#install) below.
 
 Claude Code's `PreToolUse` hook input includes an official `agent_id` field that is
 **present only when the hook fires inside a subagent call**
-([hooks reference](https://code.claude.com/docs/en/hooks)). The guard uses it:
+([hooks reference](https://code.claude.com/docs/en/hooks)). The guard parses it with
+`jq` (the top-level field — not a text grep, so a query that merely *contains* the
+string `agent_id` can't bypass it):
 
 | Where the call comes from | `agent_id` | Action |
 | --- | --- | --- |
 | Main agent (you) | absent | **`deny`** + redirect to Perplexity |
 | Any subagent | present | **pass through** (untouched) |
 
+The same script is registered on two matchers and branches on `tool_name`:
+
+- **`WebSearch` / `WebFetch`** → deny for the main agent.
+- **`Bash`** → deny only `curl`/`wget` to a **public** http(s) URL (closes the
+  bypass). `ezycopy` and local/private hosts (localhost, 127.x, 10.x, 192.168.x,
+  172.16–31.x) pass. Other tools and **other MCP servers are not touched**.
+
 ```
-WebSearch / WebFetch
+WebSearch / WebFetch / Bash(curl|wget public URL)
         │
    PreToolUse hook ── agent_id present? ──► yes ──► allow (subagent research)
-        │
+        │                                    │
+        │                          fallback flag fresh? ──► yes ──► allow (Perplexity down)
+        │                                    │ no
         └──────────────────────────────── no ───► deny → "use Perplexity MCP"
 ```
+
+Every decision is appended to `~/.claude/perplexity-guard.log`. If Perplexity is
+down or your key expired, `touch ~/.claude/perplexity-guard.disabled` opens a
+10-minute window where the built-in path is temporarily allowed.
 
 ## Install
 
@@ -97,16 +113,27 @@ below (it does **not** edit your `settings.json`/`CLAUDE.md` for you — on purp
 
 ### 3. Register the hook in `~/.claude/settings.json`
 
-Merge [`settings.snippet.json`](settings.snippet.json) — append the object to your
-existing `hooks.PreToolUse` array (don't replace it):
+Merge [`settings.snippet.json`](settings.snippet.json) — append **both** objects to
+your existing `hooks.PreToolUse` array (don't replace it). The same script handles
+both matchers; the `Bash` entry closes the `curl`/`wget` bypass. If you already have
+other `Bash` PreToolUse hooks, just add this as another entry — multiple hooks per
+matcher all run.
 
 ```json
-{
-  "matcher": "WebSearch|WebFetch",
-  "hooks": [
-    { "type": "command", "command": "bash \"$HOME/.claude/hooks/perplexity-guard.sh\"", "timeout": 5 }
-  ]
-}
+[
+  {
+    "matcher": "WebSearch|WebFetch",
+    "hooks": [
+      { "type": "command", "command": "bash \"$HOME/.claude/hooks/perplexity-guard.sh\"", "timeout": 5 }
+    ]
+  },
+  {
+    "matcher": "Bash",
+    "hooks": [
+      { "type": "command", "command": "bash \"$HOME/.claude/hooks/perplexity-guard.sh\"", "timeout": 5 }
+    ]
+  }
+]
 ```
 
 ### 4. (Recommended) Add the routing rule to `CLAUDE.md`
@@ -128,8 +155,12 @@ The hook only enforces *that* search goes through Perplexity.
 | --- | --- | --- | --- |
 | Direct fact / single question | `sonar` | 1500 | cheap, fast, current |
 | 2–3 angles / follow-ups | several `sonar` | 1500 each | still cheaper than one pro |
-| Research: many sources + synthesis | one `sonar-pro` | 1200 | `temperature=0`; ~3–6× a sonar call |
+| Research: many sources + synthesis | one `sonar-pro` | 1500–1800 | `temperature=0`; ~3–6× a sonar call |
 | Citation harvesting only | `sonar-pro` | 400 | `temperature=0` |
+
+**Freshness** — pass `recency` (default `month`): `day`/`week` for news, prices,
+releases, "right now"; default `month` for stable facts and docs; `year` for
+historical/archival lookups.
 
 **Cost rules**
 
@@ -137,21 +168,42 @@ The hook only enforces *that* search goes through Perplexity.
   use it without a reason.
 - Don't spray **5+ `sonar`** calls on one question; at that point one `sonar-pro` is
   cheaper and cleaner.
-- **There is no hard output cap** on these models — you set the budget via `max_tokens`,
-  so keep it low. Context windows: `sonar` **128K**, `sonar-pro` **200K** (input + output).
+- `max_tokens` is a **cap** (a guard against truncation/runaway), not a requested
+  length — you pay for what's actually generated. Keep it generous on cheap `sonar`
+  (~1500), moderate on pricey `sonar-pro`. The models' technical max is **8192**;
+  **our hard cap is `max_tokens=2000` — never exceed it.** Context windows:
+  `sonar` **128K**, `sonar-pro` **200K** (input + output).
 
 ## Verify
 
 ```bash
-# main agent → deny
-echo '{"hook_event_name":"PreToolUse","tool_name":"WebSearch"}' \
+# main agent, built-in search → deny
+echo '{"tool_name":"WebSearch"}' \
   | bash ~/.claude/hooks/perplexity-guard.sh
 # → {"hookSpecificOutput":{ ... "permissionDecision":"deny" ... }}
 
-# subagent → pass through (empty output)
-echo '{"hook_event_name":"PreToolUse","agent_id":"agent-x","tool_name":"WebSearch"}' \
+# main agent, curl to a public URL → deny (closes the bypass)
+echo '{"tool_name":"Bash","tool_input":{"command":"curl https://example.com"}}' \
+  | bash ~/.claude/hooks/perplexity-guard.sh
+# → {"hookSpecificOutput":{ ... "permissionDecision":"deny" ... }}
+
+# ezycopy and local/private hosts → pass through (empty output)
+echo '{"tool_name":"Bash","tool_input":{"command":"ezycopy https://example.com"}}' \
+  | bash ~/.claude/hooks/perplexity-guard.sh
+echo '{"tool_name":"Bash","tool_input":{"command":"curl http://localhost:3000"}}' \
   | bash ~/.claude/hooks/perplexity-guard.sh
 # → (no output)
+
+# subagent → pass through (empty output)
+echo '{"agent_id":"agent-x","tool_name":"WebSearch"}' \
+  | bash ~/.claude/hooks/perplexity-guard.sh
+# → (no output)
+
+# bypass attempt: "agent_id" only inside the query text → still deny
+# (jq reads the top-level field, not a text grep)
+echo '{"tool_name":"WebSearch","tool_input":{"query":"what is agent_id"}}' \
+  | bash ~/.claude/hooks/perplexity-guard.sh
+# → {"hookSpecificOutput":{ ... "permissionDecision":"deny" ... }}
 ```
 
 ## License
