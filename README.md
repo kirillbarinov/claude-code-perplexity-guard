@@ -119,12 +119,26 @@ enforces *that* search goes through Perplexity; the rule tells the model *how*
 
 Hooks load at session start — restart or `/clear` for it to take effect.
 
-## Model guidance
+## Model guidance — default to `sonar`, escalate only for research
 
-| Use case | Model | Notes |
-| --- | --- | --- |
-| Normal search / Q&A | `sonar` | cheap, fast, current |
-| Research (need citations) | `sonar-pro` | `temperature=0` for determinism |
+Model choice is a judgment call, so it lives in the `CLAUDE.md` rule (not the hook).
+The hook only enforces *that* search goes through Perplexity.
+
+| Use case | Model | `max_tokens` | Notes |
+| --- | --- | --- | --- |
+| Direct fact / single question | `sonar` | 1500 | cheap, fast, current |
+| 2–3 angles / follow-ups | several `sonar` | 1500 each | still cheaper than one pro |
+| Research: many sources + synthesis | one `sonar-pro` | 1200 | `temperature=0`; ~3–6× a sonar call |
+| Citation harvesting only | `sonar-pro` | 400 | `temperature=0` |
+
+**Cost rules**
+
+- `sonar-pro` output is **~15× pricier** than `sonar` ($15 vs $1 per 1M tokens) — don't
+  use it without a reason.
+- Don't spray **5+ `sonar`** calls on one question; at that point one `sonar-pro` is
+  cheaper and cleaner.
+- **There is no hard output cap** on these models — you set the budget via `max_tokens`,
+  so keep it low. Context windows: `sonar` **128K**, `sonar-pro` **200K** (input + output).
 
 ## Verify
 
