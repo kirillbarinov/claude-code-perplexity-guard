@@ -8,6 +8,27 @@ agent and tells the model to use Perplexity instead. Subagents (Explore, researc
 agents, your custom agents) are detected and passed through, so their own
 research tools keep working.
 
+## ⚡ Quick start — let Claude Code set it up for you
+
+You don't need to follow the steps manually. Just paste this into **Claude Code**
+and it will clone, install, and walk you through the whole configuration:
+
+```text
+Clone https://github.com/kirillbarinov/claude-code-perplexity-guard, read its
+README, and set it up for me end to end:
+1. copy hooks/perplexity-guard.sh into ~/.claude/hooks and chmod +x it;
+2. append the PreToolUse object from settings.snippet.json to my
+   ~/.claude/settings.json WITHOUT breaking the existing hooks array;
+3. append CLAUDE.snippet.md to my ~/.claude/CLAUDE.md;
+4. walk me through configuring a `perplexity-mcp` MCP server — ask me for my
+   Perplexity API key, don't hardcode it;
+5. run the verify commands from the README and show me the output;
+6. remind me to restart Claude Code so the hook loads.
+Ask me before editing any of my existing config files.
+```
+
+Prefer to do it by hand? Follow [Install](#install) below.
+
 ## Why
 
 - **One search engine, by force.** A `CLAUDE.md` rule asking "please use Perplexity"
