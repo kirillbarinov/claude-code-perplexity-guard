@@ -41,6 +41,12 @@ Prefer to do it by hand? Follow [Install](#install) below.
   kill every research subagent (most have no Perplexity access). This hook only
   hits the main thread.
 
+See [**BENCHMARKS.md**](BENCHMARKS.md) for a measured head-to-head (Perplexity vs
+built-in `WebSearch`) on tokens, cost, quality, and latency — short version: for
+simple facts `sonar` is ~2× faster, ~3× cheaper, and more precise; for research the
+cost edge holds because synthesis runs on a cheap model instead of burning Opus
+output tokens.
+
 ## How it works
 
 Claude Code's `PreToolUse` hook input includes an official `agent_id` field that is
